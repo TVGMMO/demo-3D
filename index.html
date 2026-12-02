@@ -88,19 +88,19 @@ const EYE=new THREE.Vector3(-1,1.6,1.9),HINT='Kéo: xoay · Cuộn: zoom · Bấ
 let k=0,kT=0,yaw=Math.PI,pit=-.05,anim=false;
 function go(t){kT=t;if(anim)return;anim=true;(function f(){k+=(kT>k?1:-1)*.025;if(Math.abs(kT-k)<.026){k=kT;anim=false}draw();if(!anim)document.getElementById('hint').textContent=k?HIN2:HINT;else requestAnimationFrame(f)})()}
 let th=.7,ph=1.05,rad=17,sel=null,mode='sel',pts=[],mk=[];
-function cam(){const o=new THREE.Vector3(rad*Math.sin(ph)*Math.sin(th),rad*Math.cos(ph),rad*Math.sin(ph)*Math.cos(th)),ot=new THREE.Vector3(0,1.5,0),it=EYE.clone().add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pit),Math.sin(pit),Math.cos(yaw)*Math.cos(pit))),s=k*k*(3-2*k);Cam.position.lerpVectors(o,EYE,s);Cam.lookAt(new THREE.Vector3().lerpVectors(ot,it,s));pv.rotation.y=1.9*s;Cam.fov=45+25*s;Cam.updateProjectionMatrix()}
+function cam(){const o=new THREE.Vector3(rad*Math.sin(ph)*Math.sin(th),rad*Math.cos(ph),rad*Math.sin(ph)*Math.cos(th)),ot=new THREE.Vector3(0,1.5,0),it=EYE.clone().add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pit),Math.sin(pit),Math.cos(yaw)*Math.cos(pit))),s=k*k*(3-2*k);Cam.position.lerpVectors(o,EYE,s);Cam.lookAt(new THREE.Vector3().lerpVectors(ot,it,s));pv.rotation.y=1.9*s;Cam.fov=(45+25*s)/(1+(zi-1)*s);Cam.updateProjectionMatrix()}
 function size(){const w=cv.parentElement.clientWidth,h=cv.parentElement.clientHeight;R.setSize(w,h,false);R.setPixelRatio(Math.min(devicePixelRatio,2));Cam.aspect=w/h;Cam.updateProjectionMatrix()}
 function draw(){R.setClearColor(getComputedStyle(document.body).backgroundColor);cam();R.render(S,Cam)}
 addEventListener('resize',()=>{size();draw()});
-let drag=null,moved=0,pinch=0,pd=0;
+let drag=null,moved=0,pinch=0,pd=0,zi=1;
 const dist=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
 cv.addEventListener('touchstart',e=>{if(e.touches.length===2){pinch=1;moved=99;pd=dist(e)}},{passive:true});
-cv.addEventListener('touchmove',e=>{if(e.touches.length===2){e.preventDefault();const d=dist(e);rad=Math.min(40,Math.max(5,rad*pd/d));pd=d;draw()}},{passive:false});
+cv.addEventListener('touchmove',e=>{if(e.touches.length===2){e.preventDefault();const d=dist(e);if(k>.99)zi=Math.min(3,Math.max(1,zi*d/pd));else rad=Math.min(40,Math.max(5,rad*pd/d));pd=d;draw()}},{passive:false});
 cv.addEventListener('touchend',e=>{if(e.touches.length===0)pinch=0});
 cv.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];moved=0;cv.setPointerCapture(e.pointerId)});
 cv.addEventListener('pointermove',e=>{if(!drag||pinch)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];moved+=Math.abs(dx)+Math.abs(dy);if(k>.99){yaw-=dx*.005;pit=Math.min(1.2,Math.max(-1.2,pit-dy*.005))}else{th-=dx*.01;ph=Math.min(1.5,Math.max(.2,ph-dy*.01))}drag=[e.clientX,e.clientY];draw()});
 cv.addEventListener('pointerup',e=>{drag=null;if(moved<6)pick(e)});
-cv.addEventListener('wheel',e=>{e.preventDefault();rad=Math.min(40,Math.max(5,rad+e.deltaY*.02));draw()},{passive:false});
+cv.addEventListener('wheel',e=>{e.preventDefault();if(k>.99)zi=Math.min(3,Math.max(1,zi*(1-e.deltaY*.001)));else rad=Math.min(40,Math.max(5,rad+e.deltaY*.02));draw()},{passive:false});
 const rc=new THREE.Raycaster();
 function pick(ev){const r=cv.getBoundingClientRect();rc.setFromCamera(new THREE.Vector2((ev.clientX-r.left)/r.width*2-1,-(ev.clientY-r.top)/r.height*2+1),Cam);
 const h=rc.intersectObjects(meshes.filter(m=>m.visible))[0];if(!h)return;
