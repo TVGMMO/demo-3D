@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Demo 3D bóc tách khối lượng</title>
+<style>
+:root{--bg:#f4f5f7;--panel:#fff;--text:#1d2330;--mut:#6b7385;--line:#dde0e7;--acc:#2563eb;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151c;--panel:#1b1f29;--text:#e8eaf0;--mut:#98a0b3;--line:#2c3240;--acc:#6ea0ff}}
+:root[data-theme="dark"]{--bg:#12151c;--panel:#1b1f29;--text:#e8eaf0;--mut:#98a0b3;--line:#2c3240;--acc:#6ea0ff}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+header{padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:15px;margin:0;flex:1;min-width:180px}
+button{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+main{flex:1;display:flex;min-height:0;flex-wrap:wrap}
+#view{flex:1 1 380px;min-height:300px;position:relative}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hint{position:absolute;left:10px;bottom:8px;font-size:12px;color:var(--mut)}
+aside{flex:0 0 320px;max-width:100%;background:var(--panel);border-left:1px solid var(--line);padding:12px 14px;overflow:auto}
+aside h2{font-size:13px;margin:0 0 6px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:14px;min-height:64px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tr.hl td{background:color-mix(in srgb,var(--acc) 15%,transparent)}
+small{color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Demo web 3D: xem, đo và bóc khối lượng</h1>
+  <button id="bSel" class="on">Chọn cấu kiện</button>
+  <button id="bMea">Đo khoảng cách</button>
+  <button id="bClr">Xóa phép đo</button>
+  <button id="bExit">Vào / ra nhà</button>
+  <button id="bRoof">Ẩn mái</button>
+</header>
+<main>
+  <div id="view"><canvas id="c"></canvas><div id="hint">Kéo: xoay · Cuộn: zoom · Bấm cửa gỗ để mở và vào nhà</div></div>
+  <aside>
+    <h2>Thuộc tính</h2>
+    <div class="card" id="info"><small>Bấm vào một cấu kiện trong mô hình.</small></div>
+    <h2>Phép đo</h2>
+    <div class="card" id="mea"><small>Bật “Đo khoảng cách”, bấm 2 điểm trên mô hình.</small></div>
+    <h2>Bảng khối lượng</h2>
+    <div class="wrap"><table id="tb"></table></div>
+    <p><small>Dữ liệu mẫu tự dựng. Khối lượng tính theo hình hộp, đã chừa ô cửa đi nhưng chưa trừ ô cửa sổ. Với file IFC/Revit thật, dữ liệu này được đọc từ thuộc tính cấu kiện.</small></p>
+  </aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const E=[ // loại, tên, vật liệu, w,h,d (m), x,y,z, màu
+["Sàn","Sàn BTCT","Bê tông C25",8,.2,6,0,.1,0,0x9aa0a6],
+["Cột","Cột C1","Bê tông C25",.25,3,.25,-3.9,1.7,-2.9,0x7d848c],
+["Cột","Cột C2","Bê tông C25",.25,3,.25,3.9,1.7,-2.9,0x7d848c],
+["Cột","Cột C3","Bê tông C25",.25,3,.25,-3.9,1.7,2.9,0x7d848c],
+["Cột","Cột C4","Bê tông C25",.25,3,.25,3.9,1.7,2.9,0x7d848c],
+["Tường","Tường sau","Gạch 220",7.5,3,.22,0,1.7,-2.9,0xd9c3a5],
+["Tường","Tường trái","Gạch 220",.22,3,5.6,-3.9,1.7,0,0xd9c3a5],
+["Tường","Tường phải","Gạch 220",.22,3,5.6,3.9,1.7,0,0xd9c3a5],
+["Tường","Tường trước T1","Gạch 220",1.65,3,.22,-2.925,1.7,2.9,0xd9c3a5],
+["Tường","Tường trước T2","Gạch 220",4.65,3,.22,1.425,1.7,2.9,0xd9c3a5],
+["Tường","Tường trên cửa","Gạch 220",1.2,.8,.22,-1.5,2.8,2.9,0xd9c3a5],
+["Cửa đi","Cửa D1","Gỗ",1.2,2.2,.1,-1.5,1.3,3.03,0x8b5a2b],
+["Cửa sổ","Cửa sổ W1","Kính + nhôm",1.5,1.2,.1,1.8,1.9,3.03,0x5aa9e6],
+["Cửa sổ","Cửa sổ W2","Kính + nhôm",1.5,1.2,.1,0,1.9,-3.03,0x5aa9e6],
+["Mái","Mái BTCT","Bê tông C25",8.4,.15,6.4,0,3.3,0,0x6b7280],
+["Nội thất","Sofa","Vải",2,.8,.9,2,.6,-1.9,0x4b6fa5],
+["Nội thất","Bàn trà","Gỗ",1.2,.45,.7,2,.425,-.6,0xa47551],
+["Nội thất","Giường","Gỗ + nệm",2,.5,1.6,-2.7,.45,-1.9,0xc9b8a6],
+["Nội thất","Tủ","Gỗ",1.2,2,.5,-.3,1.2,-2.55,0x7a5c3e],
+["Nội thất","Bàn ăn","Gỗ",1.2,.75,.8,-1.5,.575,.4,0x8d6b4a]];
+const cv=document.getElementById('c'),R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+const S=new THREE.Scene(),Cam=new THREE.PerspectiveCamera(45,1,.1,100);
+S.add(new THREE.HemisphereLight(0xffffff,0x667788,.9));
+const dl=new THREE.DirectionalLight(0xffffff,.7);dl.position.set(6,10,8);S.add(dl);
+const grid=new THREE.GridHelper(20,20,0x888888,0xbbbbbb);S.add(grid);
+const meshes=[];
+E.forEach((e,i)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(e[3],e[4],e[5]),new THREE.MeshLambertMaterial({color:e[9]}));
+m.position.set(e[6],e[7],e[8]);m.userData={i,e};S.add(m);meshes.push(m);
+const ln=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),new THREE.LineBasicMaterial({color:0x222222}));m.add(ln)});
+const door=meshes.find(m=>m.userData.e[1]==='Cửa D1'),roof=meshes.find(m=>m.userData.e[0]==='Mái'),pv=new THREE.Group();
+pv.position.set(-2.1,1.3,3.03);S.add(pv);pv.add(door);door.position.set(.6,0,0);
+const EYE=new THREE.Vector3(-1,1.6,1.9),HINT='Kéo: xoay · Cuộn: zoom · Bấm cửa gỗ để mở và vào nhà',HIN2='Kéo để nhìn quanh · Bấm cửa hoặc “Vào / ra nhà” để ra ngoài';
+let k=0,kT=0,yaw=Math.PI,pit=-.05,anim=false;
+function go(t){kT=t;if(anim)return;anim=true;(function f(){k+=(kT>k?1:-1)*.025;if(Math.abs(kT-k)<.026){k=kT;anim=false}draw();if(!anim)document.getElementById('hint').textContent=k?HIN2:HINT;else requestAnimationFrame(f)})()}
+let th=.7,ph=1.05,rad=17,sel=null,mode='sel',pts=[],mk=[];
+function cam(){const o=new THREE.Vector3(rad*Math.sin(ph)*Math.sin(th),rad*Math.cos(ph),rad*Math.sin(ph)*Math.cos(th)),ot=new THREE.Vector3(0,1.5,0),it=EYE.clone().add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pit),Math.sin(pit),Math.cos(yaw)*Math.cos(pit))),s=k*k*(3-2*k);Cam.position.lerpVectors(o,EYE,s);Cam.lookAt(new THREE.Vector3().lerpVectors(ot,it,s));pv.rotation.y=1.9*s;Cam.fov=45+25*s;Cam.updateProjectionMatrix()}
+function size(){const w=cv.parentElement.clientWidth,h=cv.parentElement.clientHeight;R.setSize(w,h,false);R.setPixelRatio(Math.min(devicePixelRatio,2));Cam.aspect=w/h;Cam.updateProjectionMatrix()}
+function draw(){R.setClearColor(getComputedStyle(document.body).backgroundColor);cam();R.render(S,Cam)}
+addEventListener('resize',()=>{size();draw()});
+let drag=null,moved=0;
+cv.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];moved=0;cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];moved+=Math.abs(dx)+Math.abs(dy);if(k>.99){yaw-=dx*.005;pit=Math.min(1.2,Math.max(-1.2,pit-dy*.005))}else{th-=dx*.01;ph=Math.min(1.5,Math.max(.2,ph-dy*.01))}drag=[e.clientX,e.clientY];draw()});
+cv.addEventListener('pointerup',e=>{drag=null;if(moved<6)pick(e)});
+cv.addEventListener('wheel',e=>{e.preventDefault();rad=Math.min(40,Math.max(5,rad+e.deltaY*.02));draw()},{passive:false});
+const rc=new THREE.Raycaster();
+function pick(ev){const r=cv.getBoundingClientRect();rc.setFromCamera(new THREE.Vector2((ev.clientX-r.left)/r.width*2-1,-(ev.clientY-r.top)/r.height*2+1),Cam);
+const h=rc.intersectObjects(meshes.filter(m=>m.visible))[0];if(!h)return;
+if(mode==='sel'){select(h.object);if(h.object===door)go(kT?0:1)}else measure(h.point)}
+function select(m){if(sel)sel.material.emissive.setHex(0);sel=m;m.material.emissive.setHex(0x334466);
+const e=m.userData.e,v=e[3]*e[4]*e[5],a=Math.max(e[3]*e[4],e[3]*e[5],e[4]*e[5]);
+document.getElementById('info').innerHTML=`<b>${e[1]}</b> <small>(${e[0]})</small><br>Vật liệu: ${e[2]}<br>Kích thước: ${e[3]} × ${e[4]} × ${e[5]} m<br>Thể tích: <b>${v.toFixed(2)} m³</b><br>Diện tích mặt lớn: <b>${a.toFixed(2)} m²</b>`;
+table();draw()}
+function measure(p){if(pts.length===2)clr();pts.push(p.clone());
+const s=new THREE.Mesh(new THREE.SphereGeometry(.09),new THREE.MeshBasicMaterial({color:0xe11d48}));s.position.copy(p);S.add(s);mk.push(s);
+const el=document.getElementById('mea');
+if(pts.length===2){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xe11d48}));S.add(l);mk.push(l);
+const d=pts[0].distanceTo(pts[1]);el.innerHTML=`Khoảng cách: <b>${d.toFixed(2)} m</b><br><small>ΔX ${Math.abs(pts[0].x-pts[1].x).toFixed(2)} · ΔY ${Math.abs(pts[0].y-pts[1].y).toFixed(2)} · ΔZ ${Math.abs(pts[0].z-pts[1].z).toFixed(2)} m</small>`}
+else el.innerHTML='<small>Điểm 1 đã chọn. Bấm điểm thứ 2.</small>';draw()}
+function clr(){mk.forEach(o=>S.remove(o));mk=[];pts=[];document.getElementById('mea').innerHTML='<small>Bật “Đo khoảng cách”, bấm 2 điểm trên mô hình.</small>';draw()}
+function table(){const g={};E.forEach(e=>{const k=e[0];g[k]=g[k]||{n:0,v:0,a:0};g[k].n++;g[k].v+=e[3]*e[4]*e[5];g[k].a+=Math.max(e[3]*e[4],e[3]*e[5],e[4]*e[5])});
+let h='<tr><th>Loại</th><th>SL</th><th>m³</th><th>m²</th></tr>',tv=0;
+for(const k in g){tv+=g[k].v;h+=`<tr class="${sel&&sel.userData.e[0]===k?'hl':''}"><td>${k}</td><td>${g[k].n}</td><td>${g[k].v.toFixed(2)}</td><td>${g[k].a.toFixed(2)}</td></tr>`}
+document.getElementById('tb').innerHTML=h+`<tr><td><b>Tổng</b></td><td>${E.length}</td><td><b>${tv.toFixed(2)}</b></td><td></td></tr>`}
+function setMode(m){mode=m;bSel.classList.toggle('on',m==='sel');bMea.classList.toggle('on',m==='mea')}
+const bSel=document.getElementById('bSel'),bMea=document.getElementById('bMea');
+bSel.onclick=()=>setMode('sel');bMea.onclick=()=>setMode('mea');document.getElementById('bClr').onclick=clr;
+document.getElementById('bExit').onclick=()=>go(kT?0:1);
+const bRoof=document.getElementById('bRoof');bRoof.onclick=()=>{roof.visible=!roof.visible;bRoof.textContent=roof.visible?'Ẩn mái':'Hiện mái';draw()};
+table();size();draw();
+</script>
+</body>
+</html>
